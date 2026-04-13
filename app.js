@@ -21,6 +21,8 @@ const elements = {
   fieldAttendees: document.getElementById("fieldAttendees"),
   exportJsonBtn: document.getElementById("exportJsonBtn"),
   exportCsvBtn: document.getElementById("exportCsvBtn"),
+  exportMarkdownBtn: document.getElementById("exportMarkdownBtn"),
+  exportIcsBtn: document.getElementById("exportIcsBtn"),
   exportHtmlBtn: document.getElementById("exportHtmlBtn"),
   exportPdfBtn: document.getElementById("exportPdfBtn"),
   copyHtmlBtn: document.getElementById("copyHtmlBtn"),
@@ -55,9 +57,11 @@ function wireEvents() {
 
   elements.exportJsonBtn.addEventListener("click", exportAgendaJson);
   elements.exportCsvBtn.addEventListener("click", exportAgendaCsv);
+  elements.exportMarkdownBtn.addEventListener("click", exportAgendaMarkdown);
+  elements.exportIcsBtn.addEventListener("click", exportAgendaIcs);
   elements.exportHtmlBtn.addEventListener("click", exportAgendaHtml);
   elements.exportPdfBtn.addEventListener("click", exportAgendaPdf);
-  elements.copyHtmlBtn.addEventListener("click", copyAgendaHtml);
+  elements.copyHtmlBtn.addEventListener("click", copyAgenda);
   elements.importJsonBtn.addEventListener("click", () => elements.importJsonInput.click());
   elements.importJsonInput.addEventListener("change", importAgendaJson);
   elements.editorTabBtn.addEventListener("click", () => switchView("editor"));
@@ -621,6 +625,16 @@ function exportAgendaCsv() {
   downloadText(fileName, csv, "text/csv");
 }
 
+function exportAgendaMarkdown() {
+  const fileName = `qagenda-${new Date().toISOString().slice(0, 10)}.md`;
+  downloadText(fileName, buildMarkdownDocument(), "text/markdown");
+}
+
+function exportAgendaIcs() {
+  const fileName = `qagenda-${new Date().toISOString().slice(0, 10)}.ics`;
+  downloadText(fileName, buildIcsDocument(), "text/calendar");
+}
+
 function exportAgendaHtml() {
   const fileName = `qagenda-${new Date().toISOString().slice(0, 10)}.html`;
   downloadText(fileName, buildPrintableDocument(), "text/html");
@@ -639,12 +653,113 @@ function exportAgendaPdf() {
   printWindow.print();
 }
 
-async function copyAgendaHtml() {
+async function copyAgenda() {
+  const html = buildPrintableMarkup();
+  const text = htmlToPlainText(html);
+
   try {
-    await navigator.clipboard.writeText(buildPrintableMarkup());
+    if (navigator.clipboard.write && window.ClipboardItem) {
+      const item = new ClipboardItem({
+        "text/html": new Blob([html], { type: "text/html" }),
+        "text/plain": new Blob([text], { type: "text/plain" })
+      });
+      await navigator.clipboard.write([item]);
+      return;
+    }
+
+    await navigator.clipboard.writeText(text);
   } catch {
-    alert("Could not copy HTML. Try Export HTML instead.");
+    alert("Could not copy the agenda. Try Export HTML instead.");
   }
+}
+
+function htmlToPlainText(html) {
+  const scratch = document.createElement("div");
+  scratch.innerHTML = html;
+  return scratch.innerText;
+}
+
+function buildMarkdownDocument() {
+  const settings = normalizeSettings(state.settings);
+  const title = settings.agendaTitle.trim() || "Event programme";
+  const columns = getActiveColumns(settings.visibleFields);
+  const lines = [`# ${title}`];
+
+  if (settings.venue.trim()) {
+    lines.push(`Venue: ${settings.venue.trim()}`);
+  }
+  if (settings.dates.trim()) {
+    lines.push(`Dates: ${settings.dates.trim()}`);
+  }
+
+  state.days.forEach((day) => {
+    lines.push("");
+    lines.push(`## ${day.name} (${day.start} - ${day.end})`);
+    lines.push("");
+    lines.push(`| ${columns.map((column) => column.label).join(" | ")} |`);
+    lines.push(`| ${columns.map(() => "---").join(" | ")} |`);
+
+    const rows = computeSchedule(day).map(({ item, start, end }) => {
+      const values = buildSessionValues(item, start, end);
+      return `| ${columns.map((column) => markdownEscape(values[column.key] || "")).join(" | ")} |`;
+    });
+
+    if (rows.length) {
+      lines.push(...rows);
+    } else {
+      lines.push(`| ${columns.map(() => "").join(" | ")} |`);
+    }
+  });
+
+  return `${lines.join("\n")}\n`;
+}
+
+function buildIcsDocument() {
+  const settings = normalizeSettings(state.settings);
+  const title = settings.agendaTitle.trim() || "Event programme";
+  const startDate = resolveCalendarStartDate(settings.dates);
+  const nowStamp = formatIcsDateTime(new Date());
+
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//QAgenda//Agenda Export//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    `X-WR-CALNAME:${escapeIcsText(title)}`
+  ];
+
+  state.days.forEach((day, dayIndex) => {
+    const eventDate = addDays(startDate, dayIndex);
+    computeSchedule(day).forEach(({ item, start, end }) => {
+      const startDateTime = combineDateAndTime(eventDate, start);
+      const endDateTime = combineDateAndTime(eventDate, end);
+      const descriptionBits = [
+        `Day: ${day.name}`,
+        `Type: ${item.type}`,
+        `Duration: ${item.duration} min`
+      ];
+
+      if (item.presenters) {
+        descriptionBits.push(`Presenters: ${item.presenters}`);
+      }
+      if (item.attendees) {
+        descriptionBits.push(`Attendees: ${item.attendees}`);
+      }
+
+      lines.push("BEGIN:VEVENT");
+      lines.push(`UID:${escapeIcsText(`${item.id}-${dayIndex}@qagenda.local`)}`);
+      lines.push(`DTSTAMP:${nowStamp}`);
+      lines.push(`DTSTART:${formatIcsDateTime(startDateTime)}`);
+      lines.push(`DTEND:${formatIcsDateTime(endDateTime)}`);
+      lines.push(`SUMMARY:${escapeIcsText(item.title)}`);
+      lines.push(`DESCRIPTION:${escapeIcsText(descriptionBits.join("\\n"))}`);
+      lines.push("END:VEVENT");
+    });
+  });
+
+  lines.push("END:VCALENDAR");
+  return `${lines.join("\r\n")}\r\n`;
 }
 
 function importAgendaJson(event) {
@@ -734,10 +849,12 @@ function buildPrintableDocument() {
     @page { size: A4; margin: 0.6in; }
     body { font-family: Calibri, "Segoe UI", Arial, sans-serif; margin: 0; color: #13262f; }
     .wrap { max-width: 100%; }
-    h1 { margin: 0 0 6px; color: #124559; }
-    .print-day { margin-top: 20px; }
-    table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; border-spacing: 0; margin-top: 8px; }
-    th, td { border: 1px solid #c7d7db; padding: 6pt; text-align: left; vertical-align: top; font-size: 11pt; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+    h1 { margin: 0 0 4px; color: #124559; }
+    p { margin: 2px 0; }
+    h3 { margin: 8px 0 4px; }
+    .print-day { margin-top: 12px; }
+    table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; border-spacing: 0; margin-top: 4px; }
+    th, td { border: 1px solid #c7d7db; padding: 4pt 5pt; text-align: left; vertical-align: top; font-size: 10.5pt; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
     th { background: #eaf3f6; }
     img { max-width: 100%; height: auto; }
   </style>
@@ -751,10 +868,7 @@ function buildPrintableDocument() {
 function buildPrintableMarkup() {
   const settings = normalizeSettings(state.settings);
   const title = settings.agendaTitle.trim() || "Event programme";
-  const columns = getVisibleColumns(settings.visibleFields);
-  if (columns.length === 0) {
-    columns.push({ key: "time", label: "Time" }, { key: "title", label: "Title" });
-  }
+  const columns = getActiveColumns(settings.visibleFields);
   const columnWidths = getColumnWidths(columns);
   const sections = state.days
     .map((day) => {
@@ -809,6 +923,70 @@ function getVisibleColumns(visibleFields) {
     { key: "attendees", label: "Attendees" }
   ];
   return all.filter((column) => visibleFields[column.key]);
+}
+
+function getActiveColumns(visibleFields) {
+  const columns = getVisibleColumns(visibleFields);
+  if (!columns.length) {
+    return [
+      { key: "time", label: "Time" },
+      { key: "title", label: "Title" }
+    ];
+  }
+  return columns;
+}
+
+function buildSessionValues(item, start, end) {
+  return {
+    time: `${start} - ${end}`,
+    title: item.title,
+    type: item.type,
+    duration: `${item.duration} min`,
+    presenters: item.presenters || "",
+    attendees: item.attendees || ""
+  };
+}
+
+function markdownEscape(value) {
+  return String(value ?? "").replaceAll("|", "\\|").replaceAll("\n", " ");
+}
+
+function resolveCalendarStartDate(datesText) {
+  const text = (datesText || "").trim();
+  const isoMatch = text.match(/\d{4}-\d{2}-\d{2}/);
+  if (isoMatch) {
+    const [year, month, day] = isoMatch[0].split("-").map(Number);
+    return new Date(year, month - 1, day);
+  }
+  const today = new Date();
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate());
+}
+
+function addDays(date, days) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+function combineDateAndTime(date, hhmm) {
+  const [hours, minutes] = hhmm.split(":").map(Number);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), hours || 0, minutes || 0, 0);
+}
+
+function formatIcsDateTime(date) {
+  const year = String(date.getFullYear());
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  const seconds = String(date.getSeconds()).padStart(2, "0");
+  return `${year}${month}${day}T${hours}${minutes}${seconds}`;
+}
+
+function escapeIcsText(value) {
+  return String(value ?? "")
+    .replaceAll("\\", "\\\\")
+    .replaceAll(";", "\\;")
+    .replaceAll(",", "\\,")
+    .replaceAll("\n", "\\n");
 }
 
 function getColumnWidths(columns) {
