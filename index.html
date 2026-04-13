@@ -20,7 +20,13 @@
           <h2>Agenda Controls</h2>
           <p id="agendaMeta">No sessions yet.</p>
         </div>
-        <button id="addDayBtn" class="btn btn-primary" type="button">Add Day</button>
+        <div class="toolbar">
+          <button id="addDayBtn" class="btn btn-primary" type="button">Add Day</button>
+          <button id="exportJsonBtn" class="btn" type="button">Export JSON</button>
+          <button id="exportCsvBtn" class="btn" type="button">Export CSV</button>
+          <button id="importJsonBtn" class="btn" type="button">Import JSON</button>
+          <input id="importJsonInput" type="file" accept="application/json" hidden />
+        </div>
       </section>
 
       <section class="card form-card">

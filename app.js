@@ -4,6 +4,10 @@ const state = loadState();
 
 const elements = {
   addDayBtn: document.getElementById("addDayBtn"),
+  exportJsonBtn: document.getElementById("exportJsonBtn"),
+  exportCsvBtn: document.getElementById("exportCsvBtn"),
+  importJsonBtn: document.getElementById("importJsonBtn"),
+  importJsonInput: document.getElementById("importJsonInput"),
   daysContainer: document.getElementById("daysContainer"),
   agendaMeta: document.getElementById("agendaMeta"),
   entryForm: document.getElementById("entryForm"),
@@ -27,6 +31,11 @@ function wireEvents() {
     state.days.push(makeDay(state.days.length + 1));
     persistAndRender();
   });
+
+  elements.exportJsonBtn.addEventListener("click", exportAgendaJson);
+  elements.exportCsvBtn.addEventListener("click", exportAgendaCsv);
+  elements.importJsonBtn.addEventListener("click", () => elements.importJsonInput.click());
+  elements.importJsonInput.addEventListener("change", importAgendaJson);
 
   elements.entryForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -394,4 +403,129 @@ function registerServiceWorker() {
       });
     });
   }
+}
+
+function exportAgendaJson() {
+  const fileName = `qagenda-${new Date().toISOString().slice(0, 10)}.json`;
+  downloadText(fileName, JSON.stringify(state, null, 2), "application/json");
+}
+
+function exportAgendaCsv() {
+  const header = [
+    "day",
+    "day_start",
+    "day_end",
+    "start_time",
+    "end_time",
+    "type",
+    "title",
+    "duration",
+    "attendees",
+    "presenters"
+  ];
+
+  const rows = [header];
+  state.days.forEach((day) => {
+    const slots = computeSchedule(day);
+    slots.forEach(({ item, start, end }) => {
+      rows.push([
+        day.name,
+        day.start,
+        day.end,
+        start,
+        end,
+        item.type,
+        item.title,
+        item.duration,
+        item.attendees || "",
+        item.presenters || ""
+      ]);
+    });
+  });
+
+  const csv = rows.map((row) => row.map(csvEscape).join(",")).join("\n");
+  const fileName = `qagenda-${new Date().toISOString().slice(0, 10)}.csv`;
+  downloadText(fileName, csv, "text/csv");
+}
+
+function importAgendaJson(event) {
+  const [file] = event.target.files;
+  if (!file) {
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const parsed = safeJsonParse(String(reader.result));
+    const normalized = normalizeImportedState(parsed);
+    if (!normalized) {
+      alert("Could not import file. Ensure it is a QAgenda JSON export.");
+      return;
+    }
+
+    state.days = normalized.days;
+    resetForm();
+    persistAndRender();
+  };
+  reader.readAsText(file);
+  event.target.value = "";
+}
+
+function normalizeImportedState(input) {
+  if (!input || !Array.isArray(input.days) || input.days.length === 0) {
+    return null;
+  }
+
+  const days = input.days
+    .map((day, idx) => {
+      if (!day || !Array.isArray(day.items)) {
+        return null;
+      }
+
+      return {
+        id: day.id || uid(),
+        name: day.name || `Day ${idx + 1}`,
+        start: day.start || "09:00",
+        end: day.end || "17:00",
+        items: day.items
+          .map((item) => {
+            if (!item || !item.title || !Number.isFinite(Number(item.duration))) {
+              return null;
+            }
+
+            return {
+              id: item.id || uid(),
+              type: item.type || "Session",
+              title: String(item.title),
+              duration: Number(item.duration),
+              attendees: item.attendees ? String(item.attendees) : "",
+              presenters: item.presenters ? String(item.presenters) : ""
+            };
+          })
+          .filter(Boolean)
+      };
+    })
+    .filter(Boolean);
+
+  return days.length ? { days } : null;
+}
+
+function csvEscape(value) {
+  const text = String(value ?? "");
+  if (text.includes(",") || text.includes("\"") || text.includes("\n")) {
+    return `"${text.replaceAll("\"", "\"\"")}"`;
+  }
+  return text;
+}
+
+function downloadText(fileName, content, mimeType) {
+  const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }

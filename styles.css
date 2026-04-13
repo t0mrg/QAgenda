@@ -58,6 +58,13 @@ h2 {
   gap: 1rem;
 }
 
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
 .entry-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -135,6 +142,7 @@ select:focus {
   border-radius: 16px;
   padding: 0.95rem;
   box-shadow: 0 8px 20px rgba(19, 38, 47, 0.08);
+  animation: reveal 260ms ease;
 }
 
 .day-header {
@@ -220,11 +228,35 @@ select:focus {
 }
 
 @media (max-width: 720px) {
+  .controls-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .toolbar {
+    justify-content: stretch;
+  }
+
+  .toolbar .btn {
+    width: 100%;
+  }
+
   .day-header {
     grid-template-columns: 1fr 1fr;
   }
 
   .day-header .btn-danger {
     grid-column: 1 / -1;
+  }
+}
+
+@keyframes reveal {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
   }
 }
