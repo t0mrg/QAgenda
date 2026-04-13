@@ -1,9 +1,397 @@
-(function () {
+const STORAGE_KEY = "qagenda-state-v1";
+
+const state = loadState();
+
+const elements = {
+  addDayBtn: document.getElementById("addDayBtn"),
+  daysContainer: document.getElementById("daysContainer"),
+  agendaMeta: document.getElementById("agendaMeta"),
+  entryForm: document.getElementById("entryForm"),
+  entryFormTitle: document.getElementById("entryFormTitle"),
+  daySelect: document.getElementById("daySelect"),
+  entryId: document.getElementById("entryId"),
+  typeInput: document.getElementById("typeInput"),
+  titleInput: document.getElementById("titleInput"),
+  durationInput: document.getElementById("durationInput"),
+  attendeesInput: document.getElementById("attendeesInput"),
+  presentersInput: document.getElementById("presentersInput"),
+  cancelEditBtn: document.getElementById("cancelEditBtn")
+};
+
+wireEvents();
+render();
+registerServiceWorker();
+
+function wireEvents() {
+  elements.addDayBtn.addEventListener("click", () => {
+    state.days.push(makeDay(state.days.length + 1));
+    persistAndRender();
+  });
+
+  elements.entryForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    upsertSessionFromForm();
+  });
+
+  elements.cancelEditBtn.addEventListener("click", resetForm);
+
+  elements.daysContainer.addEventListener("change", onDayFieldChange);
+  elements.daysContainer.addEventListener("click", onDayActionClick);
+  elements.daysContainer.addEventListener("dragstart", onDragStart);
+  elements.daysContainer.addEventListener("dragover", onDragOver);
+  elements.daysContainer.addEventListener("dragleave", onDragLeave);
+  elements.daysContainer.addEventListener("drop", onDrop);
+  elements.daysContainer.addEventListener("dragend", clearDragIndicators);
+}
+
+function onDayFieldChange(event) {
+  const target = event.target;
+  const dayId = target.dataset.dayId;
+  if (!dayId) {
+    return;
+  }
+
+  const day = state.days.find((entry) => entry.id === dayId);
+  if (!day) {
+    return;
+  }
+
+  if (target.dataset.field === "name") {
+    day.name = target.value.trim() || day.name;
+  } else if (target.dataset.field === "start") {
+    day.start = target.value;
+  } else if (target.dataset.field === "end") {
+    day.end = target.value;
+  }
+
+  persistAndRender();
+}
+
+function onDayActionClick(event) {
+  const button = event.target.closest("button[data-action]");
+  if (!button) {
+    return;
+  }
+
+  const action = button.dataset.action;
+  const dayId = button.dataset.dayId;
+  const itemId = button.dataset.itemId;
+
+  if (action === "delete-day") {
+    if (state.days.length === 1) {
+      return;
+    }
+    const idx = state.days.findIndex((day) => day.id === dayId);
+    if (idx >= 0) {
+      state.days.splice(idx, 1);
+      persistAndRender();
+    }
+    return;
+  }
+
+  const day = state.days.find((entry) => entry.id === dayId);
+  if (!day) {
+    return;
+  }
+
+  const itemIndex = day.items.findIndex((item) => item.id === itemId);
+  if (itemIndex < 0) {
+    return;
+  }
+
+  if (action === "delete-session") {
+    day.items.splice(itemIndex, 1);
+    persistAndRender();
+  } else if (action === "edit-session") {
+    fillForm(day.id, day.items[itemIndex]);
+  }
+}
+
+function upsertSessionFromForm() {
+  const dayId = elements.daySelect.value;
+  const day = state.days.find((entry) => entry.id === dayId);
+  if (!day) {
+    return;
+  }
+
+  const payload = {
+    type: elements.typeInput.value,
+    title: elements.titleInput.value.trim(),
+    duration: Number(elements.durationInput.value),
+    attendees: elements.attendeesInput.value.trim(),
+    presenters: elements.presentersInput.value.trim()
+  };
+
+  if (!payload.title || !Number.isFinite(payload.duration) || payload.duration < 5) {
+    return;
+  }
+
+  const editId = elements.entryId.value;
+  if (editId) {
+    const editDay = state.days.find((entry) => entry.items.some((item) => item.id === editId));
+    if (editDay) {
+      const editItem = editDay.items.find((item) => item.id === editId);
+      Object.assign(editItem, payload);
+      if (editDay.id !== day.id) {
+        editDay.items = editDay.items.filter((item) => item.id !== editId);
+        day.items.push(editItem);
+      }
+    }
+  } else {
+    day.items.push({ id: uid(), ...payload });
+  }
+
+  resetForm();
+  persistAndRender();
+}
+
+function fillForm(dayId, item) {
+  elements.entryId.value = item.id;
+  elements.daySelect.value = dayId;
+  elements.typeInput.value = item.type;
+  elements.titleInput.value = item.title;
+  elements.durationInput.value = item.duration;
+  elements.attendeesInput.value = item.attendees || "";
+  elements.presentersInput.value = item.presenters || "";
+  elements.entryFormTitle.textContent = "Edit Session";
+  elements.cancelEditBtn.hidden = false;
+  elements.titleInput.focus();
+}
+
+function resetForm() {
+  elements.entryForm.reset();
+  elements.entryId.value = "";
+  elements.durationInput.value = 30;
+  elements.entryFormTitle.textContent = "Add Session";
+  elements.cancelEditBtn.hidden = true;
+}
+
+function render() {
+  renderDaySelect();
+  renderDays();
+  renderMeta();
+}
+
+function renderDaySelect() {
+  const selected = elements.daySelect.value;
+  elements.daySelect.innerHTML = state.days
+    .map((day) => `<option value="${day.id}">${escapeHtml(day.name)}</option>`)
+    .join("");
+  if (selected && state.days.some((day) => day.id === selected)) {
+    elements.daySelect.value = selected;
+  }
+}
+
+function renderDays() {
+  elements.daysContainer.innerHTML = state.days
+    .map((day) => {
+      const slots = computeSchedule(day);
+      const rows = slots
+        .map(
+          ({ item, start, end, overflow }) => `
+            <li class="session-item${overflow ? " overflow" : ""}" draggable="true" data-day-id="${day.id}" data-item-id="${item.id}">
+              <span class="drag-handle" aria-hidden="true">::</span>
+              <div>
+                <div class="session-title">${escapeHtml(item.title)}</div>
+                <div class="session-meta">${start} - ${end} | ${escapeHtml(item.type)} | ${item.duration} min${item.attendees ? ` | Attendees: ${escapeHtml(item.attendees)}` : ""}${item.presenters ? ` | Presenters: ${escapeHtml(item.presenters)}` : ""}</div>
+              </div>
+              <div class="session-actions">
+                <button type="button" data-action="edit-session" data-day-id="${day.id}" data-item-id="${item.id}">Edit</button>
+                <button type="button" class="delete" data-action="delete-session" data-day-id="${day.id}" data-item-id="${item.id}">Delete</button>
+              </div>
+            </li>
+          `
+        )
+        .join("");
+
+      return `
+        <article class="day-card">
+          <div class="day-header">
+            <label class="day-name">
+              Day name
+              <input data-day-id="${day.id}" data-field="name" value="${escapeHtml(day.name)}" />
+            </label>
+            <label>
+              Start
+              <input type="time" data-day-id="${day.id}" data-field="start" value="${day.start}" />
+            </label>
+            <label>
+              End
+              <input type="time" data-day-id="${day.id}" data-field="end" value="${day.end}" />
+            </label>
+            <button type="button" class="btn btn-danger" data-action="delete-day" data-day-id="${day.id}">Delete Day</button>
+          </div>
+          <ul class="session-list" data-day-id="${day.id}">${rows}</ul>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function renderMeta() {
+  const totalSessions = state.days.reduce((sum, day) => sum + day.items.length, 0);
+  elements.agendaMeta.textContent = `${state.days.length} day(s) and ${totalSessions} session(s). Drag and drop sessions to reorder.`;
+}
+
+function computeSchedule(day) {
+  let minuteCursor = parseTime(day.start) ?? 9 * 60;
+  const hardEnd = parseTime(day.end);
+  return day.items.map((item) => {
+    const start = minuteCursor;
+    const end = minuteCursor + item.duration;
+    minuteCursor = end;
+    return {
+      item,
+      start: formatTime(start),
+      end: formatTime(end),
+      overflow: hardEnd !== null && end > hardEnd
+    };
+  });
+}
+
+function onDragStart(event) {
+  const row = event.target.closest(".session-item");
+  if (!row) {
+    return;
+  }
+  row.classList.add("dragging");
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData(
+    "text/plain",
+    JSON.stringify({ fromDayId: row.dataset.dayId, itemId: row.dataset.itemId })
+  );
+}
+
+function onDragOver(event) {
+  const list = event.target.closest(".session-list");
+  if (!list) {
+    return;
+  }
+  event.preventDefault();
+  list.classList.add("drop-target");
+}
+
+function onDragLeave(event) {
+  const list = event.target.closest(".session-list");
+  if (list) {
+    list.classList.remove("drop-target");
+  }
+}
+
+function onDrop(event) {
+  const targetList = event.target.closest(".session-list");
+  if (!targetList) {
+    return;
+  }
+
+  event.preventDefault();
+  clearDragIndicators();
+
+  const data = safeJsonParse(event.dataTransfer.getData("text/plain"));
+  if (!data || !data.itemId || !data.fromDayId) {
+    return;
+  }
+
+  const fromDay = state.days.find((day) => day.id === data.fromDayId);
+  const toDay = state.days.find((day) => day.id === targetList.dataset.dayId);
+  if (!fromDay || !toDay) {
+    return;
+  }
+
+  const fromIdx = fromDay.items.findIndex((item) => item.id === data.itemId);
+  if (fromIdx < 0) {
+    return;
+  }
+
+  const [moved] = fromDay.items.splice(fromIdx, 1);
+  const afterElement = findDropSibling(targetList, event.clientY);
+  if (!afterElement) {
+    toDay.items.push(moved);
+  } else {
+    const insertIdx = toDay.items.findIndex((item) => item.id === afterElement.dataset.itemId);
+    toDay.items.splice(insertIdx, 0, moved);
+  }
+
+  persistAndRender();
+}
+
+function findDropSibling(list, y) {
+  const items = [...list.querySelectorAll(".session-item:not(.dragging)")];
+  return items.find((item) => y < item.getBoundingClientRect().top + item.offsetHeight / 2) || null;
+}
+
+function clearDragIndicators() {
+  document.querySelectorAll(".session-list").forEach((list) => list.classList.remove("drop-target"));
+  document.querySelectorAll(".session-item.dragging").forEach((row) => row.classList.remove("dragging"));
+}
+
+function persistAndRender() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  render();
+}
+
+function loadState() {
+  const saved = safeJsonParse(localStorage.getItem(STORAGE_KEY));
+  if (saved && Array.isArray(saved.days) && saved.days.length) {
+    return saved;
+  }
+  return { days: [makeDay(1)] };
+}
+
+function makeDay(index) {
+  return {
+    id: uid(),
+    name: `Day ${index}`,
+    start: "09:00",
+    end: "17:00",
+    items: []
+  };
+}
+
+function parseTime(value) {
+  if (!value || !value.includes(":")) {
+    return null;
+  }
+  const [hour, minute] = value.split(":").map(Number);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
+    return null;
+  }
+  return hour * 60 + minute;
+}
+
+function formatTime(totalMinutes) {
+  const safe = ((totalMinutes % 1440) + 1440) % 1440;
+  const hours = String(Math.floor(safe / 60)).padStart(2, "0");
+  const minutes = String(safe % 60).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function safeJsonParse(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function uid() {
+  return Math.random().toString(36).slice(2, 11);
+}
+
+function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
-    window.addEventListener("load", function () {
-      navigator.serviceWorker.register("sw.js").catch(function (error) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").catch((error) => {
         console.warn("Service worker registration failed:", error);
       });
     });
   }
-})();
+}
