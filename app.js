@@ -4,11 +4,21 @@ const state = loadState();
 
 const elements = {
   addDayBtn: document.getElementById("addDayBtn"),
+  clearAgendaBtn: document.getElementById("clearAgendaBtn"),
   editorTabBtn: document.getElementById("editorTabBtn"),
   printTabBtn: document.getElementById("printTabBtn"),
   editorView: document.getElementById("editorView"),
   printView: document.getElementById("printView"),
   printPreview: document.getElementById("printPreview"),
+  agendaTitleInput: document.getElementById("agendaTitleInput"),
+  venueInput: document.getElementById("venueInput"),
+  datesInput: document.getElementById("datesInput"),
+  fieldTime: document.getElementById("fieldTime"),
+  fieldTitle: document.getElementById("fieldTitle"),
+  fieldType: document.getElementById("fieldType"),
+  fieldDuration: document.getElementById("fieldDuration"),
+  fieldPresenters: document.getElementById("fieldPresenters"),
+  fieldAttendees: document.getElementById("fieldAttendees"),
   exportJsonBtn: document.getElementById("exportJsonBtn"),
   exportCsvBtn: document.getElementById("exportCsvBtn"),
   exportHtmlBtn: document.getElementById("exportHtmlBtn"),
@@ -41,6 +51,7 @@ function wireEvents() {
     state.days.push(makeDay(state.days.length + 1));
     persistAndRender();
   });
+  elements.clearAgendaBtn.addEventListener("click", clearAgenda);
 
   elements.exportJsonBtn.addEventListener("click", exportAgendaJson);
   elements.exportCsvBtn.addEventListener("click", exportAgendaCsv);
@@ -51,6 +62,17 @@ function wireEvents() {
   elements.importJsonInput.addEventListener("change", importAgendaJson);
   elements.editorTabBtn.addEventListener("click", () => switchView("editor"));
   elements.printTabBtn.addEventListener("click", () => switchView("print"));
+  elements.agendaTitleInput.addEventListener("input", updateAgendaMetaFields);
+  elements.venueInput.addEventListener("input", updateAgendaMetaFields);
+  elements.datesInput.addEventListener("input", updateAgendaMetaFields);
+  [
+    elements.fieldTime,
+    elements.fieldTitle,
+    elements.fieldType,
+    elements.fieldDuration,
+    elements.fieldPresenters,
+    elements.fieldAttendees
+  ].forEach((el) => el.addEventListener("change", updateVisibleFields));
 
   elements.entryForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -103,6 +125,10 @@ function onDayActionClick(event) {
 
   if (action === "delete-day") {
     if (state.days.length === 1) {
+      return;
+    }
+    const confirmed = window.confirm("Are you sure you want to delete this day and all of its sessions?");
+    if (!confirmed) {
       return;
     }
     const idx = state.days.findIndex((day) => day.id === dayId);
@@ -191,11 +217,45 @@ function resetForm() {
 }
 
 function render() {
+  syncSettingsControls();
   renderDaySelect();
   renderDays();
   renderMeta();
   renderPrintPreview();
   updateViewState();
+}
+
+function syncSettingsControls() {
+  const settings = state.settings;
+  elements.agendaTitleInput.value = settings.agendaTitle;
+  elements.venueInput.value = settings.venue;
+  elements.datesInput.value = settings.dates;
+  elements.fieldTime.checked = settings.visibleFields.time;
+  elements.fieldTitle.checked = settings.visibleFields.title;
+  elements.fieldType.checked = settings.visibleFields.type;
+  elements.fieldDuration.checked = settings.visibleFields.duration;
+  elements.fieldPresenters.checked = settings.visibleFields.presenters;
+  elements.fieldAttendees.checked = settings.visibleFields.attendees;
+}
+
+function updateAgendaMetaFields() {
+  state.settings.agendaTitle = elements.agendaTitleInput.value;
+  state.settings.venue = elements.venueInput.value;
+  state.settings.dates = elements.datesInput.value;
+  persistState();
+  renderPrintPreview();
+}
+
+function updateVisibleFields() {
+  state.settings.visibleFields = {
+    time: elements.fieldTime.checked,
+    title: elements.fieldTitle.checked,
+    type: elements.fieldType.checked,
+    duration: elements.fieldDuration.checked,
+    presenters: elements.fieldPresenters.checked,
+    attendees: elements.fieldAttendees.checked
+  };
+  persistAndRender();
 }
 
 function renderDaySelect() {
@@ -386,16 +446,78 @@ function clearDragIndicators() {
 }
 
 function persistAndRender() {
+  persistState();
+  render();
+}
+
+function persistState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function clearAgenda() {
+  const confirmed = window.confirm(
+    "Are you sure you want to clear this agenda? This will remove all saved agenda data from this browser."
+  );
+  if (!confirmed) {
+    return;
+  }
+
+  state.days = [makeDay(1)];
+  state.settings = defaultSettings();
+  localStorage.removeItem(STORAGE_KEY);
+  resetForm();
+  activeView = "editor";
   render();
 }
 
 function loadState() {
   const saved = safeJsonParse(localStorage.getItem(STORAGE_KEY));
   if (saved && Array.isArray(saved.days) && saved.days.length) {
-    return saved;
+    return {
+      days: saved.days,
+      settings: normalizeSettings(saved.settings)
+    };
   }
-  return { days: [makeDay(1)] };
+  return {
+    days: [makeDay(1)],
+    settings: defaultSettings()
+  };
+}
+
+function defaultSettings() {
+  return {
+    agendaTitle: "",
+    venue: "",
+    dates: "",
+    visibleFields: {
+      time: true,
+      title: true,
+      type: false,
+      duration: false,
+      presenters: false,
+      attendees: false
+    }
+  };
+}
+
+function normalizeSettings(input) {
+  const defaults = defaultSettings();
+  if (!input) {
+    return defaults;
+  }
+  return {
+    agendaTitle: input.agendaTitle ? String(input.agendaTitle) : "",
+    venue: input.venue ? String(input.venue) : "",
+    dates: input.dates ? String(input.dates) : "",
+    visibleFields: {
+      time: Boolean(input.visibleFields?.time ?? defaults.visibleFields.time),
+      title: Boolean(input.visibleFields?.title ?? defaults.visibleFields.title),
+      type: Boolean(input.visibleFields?.type ?? defaults.visibleFields.type),
+      duration: Boolean(input.visibleFields?.duration ?? defaults.visibleFields.duration),
+      presenters: Boolean(input.visibleFields?.presenters ?? defaults.visibleFields.presenters),
+      attendees: Boolean(input.visibleFields?.attendees ?? defaults.visibleFields.attendees)
+    }
+  };
 }
 
 function makeDay(index) {
@@ -541,6 +663,7 @@ function importAgendaJson(event) {
     }
 
     state.days = normalized.days;
+    state.settings = normalized.settings;
     resetForm();
     persistAndRender();
   };
@@ -584,7 +707,12 @@ function normalizeImportedState(input) {
     })
     .filter(Boolean);
 
-  return days.length ? { days } : null;
+  return days.length
+    ? {
+        days,
+        settings: normalizeSettings(input.settings)
+      }
+    : null;
 }
 
 function csvEscape(value) {
@@ -603,57 +731,100 @@ function buildPrintableDocument() {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>QAgenda Export</title>
   <style>
-    body { font-family: "Avenir Next", "Segoe UI", sans-serif; margin: 24px; color: #13262f; }
+    @page { size: A4; margin: 0.6in; }
+    body { font-family: Calibri, "Segoe UI", Arial, sans-serif; margin: 0; color: #13262f; }
+    .wrap { max-width: 100%; }
     h1 { margin: 0 0 6px; color: #124559; }
     .print-day { margin-top: 20px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-    th, td { border: 1px solid #c7d7db; padding: 8px; text-align: left; vertical-align: top; font-size: 14px; }
+    table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; border-spacing: 0; margin-top: 8px; }
+    th, td { border: 1px solid #c7d7db; padding: 6pt; text-align: left; vertical-align: top; font-size: 11pt; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
     th { background: #eaf3f6; }
+    img { max-width: 100%; height: auto; }
   </style>
 </head>
 <body>
-  ${buildPrintableMarkup()}
+  <div class="wrap">${buildPrintableMarkup()}</div>
 </body>
 </html>`;
 }
 
 function buildPrintableMarkup() {
-  const generatedOn = new Date().toLocaleString();
+  const settings = normalizeSettings(state.settings);
+  const title = settings.agendaTitle.trim() || "Event programme";
+  const columns = getVisibleColumns(settings.visibleFields);
+  if (columns.length === 0) {
+    columns.push({ key: "time", label: "Time" }, { key: "title", label: "Title" });
+  }
+  const columnWidths = getColumnWidths(columns);
   const sections = state.days
     .map((day) => {
       const rows = computeSchedule(day)
-        .map(
-          ({ item, start, end }) => `<tr>
-            <td>${start} - ${end}</td>
-            <td>${escapeHtml(item.type)}</td>
-            <td>${escapeHtml(item.title)}</td>
-            <td>${item.duration} min</td>
-            <td>${escapeHtml(item.presenters || "")}</td>
-            <td>${escapeHtml(item.attendees || "")}</td>
-          </tr>`
-        )
+        .map(({ item, start, end }) => {
+          const values = {
+            time: `${start} - ${end}`,
+            title: item.title,
+            type: item.type,
+            duration: `${item.duration} min`,
+            presenters: item.presenters || "",
+            attendees: item.attendees || ""
+          };
+
+          const cells = columns.map((column) => `<td>${escapeHtml(values[column.key] || "")}</td>`).join("");
+          return `<tr>${cells}</tr>`;
+        })
         .join("");
+
+      const colGroup = columns
+        .map((column) => `<col style="width:${columnWidths[column.key]}%" />`)
+        .join("");
+      const headCells = columns.map((column) => `<th>${escapeHtml(column.label)}</th>`).join("");
 
       return `<section class="print-day">
         <h3>${escapeHtml(day.name)} (${day.start} - ${day.end})</h3>
         <table>
+          <colgroup>${colGroup}</colgroup>
           <thead>
-            <tr>
-              <th>Time</th>
-              <th>Type</th>
-              <th>Title</th>
-              <th>Duration</th>
-              <th>Presenters</th>
-              <th>Attendees</th>
-            </tr>
+            <tr>${headCells}</tr>
           </thead>
-          <tbody>${rows || '<tr><td colspan="6">No sessions</td></tr>'}</tbody>
+          <tbody>${rows || `<tr><td colspan="${columns.length}">No sessions</td></tr>`}</tbody>
         </table>
       </section>`;
     })
     .join("");
 
-  return `<h1>QAgenda Programme</h1><p>Generated ${escapeHtml(generatedOn)}</p>${sections}`;
+  const venue = settings.venue.trim();
+  const dates = settings.dates.trim();
+  const venueLine = venue ? `<p><strong>Venue:</strong> ${escapeHtml(venue)}</p>` : "";
+  const datesLine = dates ? `<p><strong>Dates:</strong> ${escapeHtml(dates)}</p>` : "";
+  return `<h1>${escapeHtml(title)}</h1>${venueLine}${datesLine}${sections}`;
+}
+
+function getVisibleColumns(visibleFields) {
+  const all = [
+    { key: "time", label: "Time" },
+    { key: "title", label: "Title" },
+    { key: "type", label: "Type" },
+    { key: "duration", label: "Duration" },
+    { key: "presenters", label: "Presenters" },
+    { key: "attendees", label: "Attendees" }
+  ];
+  return all.filter((column) => visibleFields[column.key]);
+}
+
+function getColumnWidths(columns) {
+  const weights = {
+    time: 16,
+    title: 34,
+    type: 12,
+    duration: 10,
+    presenters: 14,
+    attendees: 14
+  };
+  const total = columns.reduce((sum, column) => sum + (weights[column.key] || 10), 0) || 1;
+  return columns.reduce((result, column) => {
+    result[column.key] = (((weights[column.key] || 10) / total) * 100).toFixed(2);
+    return result;
+  }, {});
 }
 
 function downloadText(fileName, content, mimeType) {

@@ -21,10 +21,29 @@
         </div>
         <div class="toolbar">
           <button id="addDayBtn" class="btn btn-primary" type="button">Add Day</button>
+          <button id="clearAgendaBtn" class="btn btn-danger" type="button">Clear</button>
           <button id="exportJsonBtn" class="btn" type="button">Export JSON</button>
           <button id="exportCsvBtn" class="btn" type="button">Export CSV</button>
           <button id="importJsonBtn" class="btn" type="button">Import JSON</button>
           <input id="importJsonInput" type="file" accept="application/json" hidden />
+        </div>
+      </section>
+
+      <section class="card form-card">
+        <h2>Event Details</h2>
+        <div class="entry-form">
+          <label>
+            Agenda title
+            <input id="agendaTitleInput" maxlength="120" placeholder="Event programme" />
+          </label>
+          <label>
+            Venue (optional)
+            <input id="venueInput" maxlength="160" placeholder="Conference Hall A" />
+          </label>
+          <label>
+            Dates (optional)
+            <input id="datesInput" maxlength="160" placeholder="12-14 June 2026" />
+          </label>
         </div>
       </section>
 
@@ -84,6 +103,15 @@
       </div>
 
       <section id="printView" class="card" hidden>
+        <fieldset class="field-picker">
+          <legend>Fields to show in agenda</legend>
+          <label><input id="fieldTime" type="checkbox" checked /> Time</label>
+          <label><input id="fieldTitle" type="checkbox" checked /> Title</label>
+          <label><input id="fieldType" type="checkbox" /> Type</label>
+          <label><input id="fieldDuration" type="checkbox" /> Duration</label>
+          <label><input id="fieldPresenters" type="checkbox" /> Presenters</label>
+          <label><input id="fieldAttendees" type="checkbox" /> Attendees</label>
+        </fieldset>
         <div class="toolbar">
           <button id="exportHtmlBtn" class="btn" type="button">Export HTML</button>
           <button id="exportPdfBtn" class="btn" type="button">Export PDF</button>

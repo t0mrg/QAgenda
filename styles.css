@@ -253,6 +253,32 @@ select:focus {
   background: #fbfdfd;
 }
 
+.field-picker {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+}
+
+.field-picker legend {
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+  width: 100%;
+}
+
+.field-picker label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+
+.field-picker input[type="checkbox"] {
+  width: auto;
+}
+
 .print-preview h3 {
   margin: 0;
   font-size: 1.1rem;
