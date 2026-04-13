@@ -13,6 +13,12 @@ const elements = {
   agendaTitleInput: document.getElementById("agendaTitleInput"),
   venueInput: document.getElementById("venueInput"),
   datesInput: document.getElementById("datesInput"),
+  headerColorInput: document.getElementById("headerColorInput"),
+  headerColorPresets: document.getElementById("headerColorPresets"),
+  stylePresetButtons: document.getElementById("stylePresetButtons"),
+  fontFamilySelect: document.getElementById("fontFamilySelect"),
+  fontSizeInput: document.getElementById("fontSizeInput"),
+  resetStyleBtn: document.getElementById("resetStyleBtn"),
   fieldTime: document.getElementById("fieldTime"),
   fieldTitle: document.getElementById("fieldTitle"),
   fieldType: document.getElementById("fieldType"),
@@ -69,6 +75,12 @@ function wireEvents() {
   elements.agendaTitleInput.addEventListener("input", updateAgendaMetaFields);
   elements.venueInput.addEventListener("input", updateAgendaMetaFields);
   elements.datesInput.addEventListener("input", updateAgendaMetaFields);
+  elements.headerColorInput.addEventListener("input", updateStyleSettings);
+  elements.fontFamilySelect.addEventListener("change", updateStyleSettings);
+  elements.fontSizeInput.addEventListener("input", updateStyleSettings);
+  elements.headerColorPresets.addEventListener("click", onPresetColorClick);
+  elements.stylePresetButtons.addEventListener("click", onStylePresetClick);
+  elements.resetStyleBtn.addEventListener("click", resetStyleSettings);
   [
     elements.fieldTime,
     elements.fieldTitle,
@@ -230,7 +242,7 @@ function render() {
 }
 
 function syncSettingsControls() {
-  const settings = state.settings;
+  const settings = normalizeSettings(state.settings);
   elements.agendaTitleInput.value = settings.agendaTitle;
   elements.venueInput.value = settings.venue;
   elements.datesInput.value = settings.dates;
@@ -240,6 +252,10 @@ function syncSettingsControls() {
   elements.fieldDuration.checked = settings.visibleFields.duration;
   elements.fieldPresenters.checked = settings.visibleFields.presenters;
   elements.fieldAttendees.checked = settings.visibleFields.attendees;
+  elements.headerColorInput.value = settings.style.headerColor;
+  elements.fontFamilySelect.value = settings.style.fontFamily;
+  elements.fontSizeInput.value = String(settings.style.fontSizePt);
+  updatePresetHighlight(settings.stylePreset);
 }
 
 function updateAgendaMetaFields() {
@@ -260,6 +276,56 @@ function updateVisibleFields() {
     attendees: elements.fieldAttendees.checked
   };
   persistAndRender();
+}
+
+function updateStyleSettings() {
+  state.settings.style = normalizeStyleSettings({
+    headerColor: elements.headerColorInput.value,
+    fontFamily: elements.fontFamilySelect.value,
+    fontSizePt: Number(elements.fontSizeInput.value)
+  });
+  state.settings.stylePreset = "";
+  persistState();
+  updatePresetHighlight("");
+  renderPrintPreview();
+}
+
+function onPresetColorClick(event) {
+  const button = event.target.closest("button[data-color]");
+  if (!button) {
+    return;
+  }
+
+  elements.headerColorInput.value = button.dataset.color;
+  updateStyleSettings();
+}
+
+function resetStyleSettings() {
+  state.settings.style = defaultSettings().style;
+  state.settings.stylePreset = "";
+  persistAndRender();
+}
+
+function onStylePresetClick(event) {
+  const button = event.target.closest("button[data-preset]");
+  if (!button) {
+    return;
+  }
+
+  const preset = getStylePreset(button.dataset.preset);
+  if (!preset) {
+    return;
+  }
+
+  state.settings.style = normalizeStyleSettings(preset);
+  state.settings.stylePreset = button.dataset.preset;
+  persistAndRender();
+}
+
+function updatePresetHighlight(activePreset) {
+  elements.stylePresetButtons.querySelectorAll("button[data-preset]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.preset === activePreset);
+  });
 }
 
 function renderDaySelect() {
@@ -325,7 +391,19 @@ function renderMeta() {
 }
 
 function renderPrintPreview() {
-  elements.printPreview.innerHTML = buildPrintableMarkup();
+  const settings = normalizeSettings(state.settings);
+  const fontFamily = getFontStack(settings.style.fontFamily);
+  const fontSize = `${settings.style.fontSizePt}pt`;
+  const headerColor = settings.style.headerColor;
+  const headerText = getHeaderTextColor(headerColor);
+  elements.printPreview.innerHTML = `<div class="print-doc">${buildPrintableMarkup()}</div>`;
+  const printDoc = elements.printPreview.firstElementChild;
+  if (printDoc) {
+    printDoc.style.setProperty("--agenda-font-family", fontFamily);
+    printDoc.style.setProperty("--agenda-font-size", fontSize);
+    printDoc.style.setProperty("--agenda-header-bg", headerColor);
+    printDoc.style.setProperty("--agenda-header-fg", headerText);
+  }
 }
 
 function switchView(view) {
@@ -500,7 +578,13 @@ function defaultSettings() {
       duration: false,
       presenters: false,
       attendees: false
-    }
+    },
+    style: {
+      headerColor: "#eaf3f6",
+      fontFamily: "avenir",
+      fontSizePt: 10.5
+    },
+    stylePreset: ""
   };
 }
 
@@ -520,7 +604,22 @@ function normalizeSettings(input) {
       duration: Boolean(input.visibleFields?.duration ?? defaults.visibleFields.duration),
       presenters: Boolean(input.visibleFields?.presenters ?? defaults.visibleFields.presenters),
       attendees: Boolean(input.visibleFields?.attendees ?? defaults.visibleFields.attendees)
-    }
+    },
+    style: normalizeStyleSettings(input.style),
+    stylePreset: normalizeStylePreset(input.stylePreset)
+  };
+}
+
+function normalizeStylePreset(value) {
+  return getStylePreset(String(value || "")) ? String(value) : "";
+}
+
+function normalizeStyleSettings(style) {
+  const defaults = defaultSettings().style;
+  return {
+    headerColor: normalizeHexColor(style?.headerColor, defaults.headerColor),
+    fontFamily: normalizeFontChoice(style?.fontFamily, defaults.fontFamily),
+    fontSizePt: clampNumber(style?.fontSizePt, 9, 14, defaults.fontSizePt)
   };
 }
 
@@ -839,6 +938,12 @@ function csvEscape(value) {
 }
 
 function buildPrintableDocument() {
+  const settings = normalizeSettings(state.settings);
+  const fontFamily = getFontStack(settings.style.fontFamily);
+  const fontSize = `${settings.style.fontSizePt}pt`;
+  const headerColor = settings.style.headerColor;
+  const headerText = getHeaderTextColor(headerColor);
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -847,15 +952,15 @@ function buildPrintableDocument() {
   <title>QAgenda Export</title>
   <style>
     @page { size: A4; margin: 0.6in; }
-    body { font-family: Calibri, "Segoe UI", Arial, sans-serif; margin: 0; color: #13262f; }
+    body { font-family: ${fontFamily}; margin: 0; color: #13262f; font-size: ${fontSize}; }
     .wrap { max-width: 100%; }
     h1 { margin: 0 0 4px; color: #124559; }
     p { margin: 2px 0; }
     h3 { margin: 8px 0 4px; }
     .print-day { margin-top: 12px; }
     table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; border-spacing: 0; margin-top: 4px; }
-    th, td { border: 1px solid #c7d7db; padding: 4pt 5pt; text-align: left; vertical-align: top; font-size: 10.5pt; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
-    th { background: #eaf3f6; }
+    th, td { border: 1px solid #c7d7db; padding: 4pt 5pt; text-align: left; vertical-align: top; font-size: ${fontSize}; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+    th { background: ${headerColor}; color: ${headerText}; }
     img { max-width: 100%; height: auto; }
   </style>
 </head>
@@ -1003,6 +1108,64 @@ function getColumnWidths(columns) {
     result[column.key] = (((weights[column.key] || 10) / total) * 100).toFixed(2);
     return result;
   }, {});
+}
+
+function getFontStack(fontFamily) {
+  const stacks = {
+    avenir: '"Avenir Next", "Segoe UI", sans-serif',
+    calibri: 'Calibri, "Segoe UI", Arial, sans-serif',
+    georgia: 'Georgia, "Times New Roman", serif',
+    arial: 'Arial, "Helvetica Neue", sans-serif',
+    courier: '"Courier New", Courier, monospace'
+  };
+  return stacks[fontFamily] || stacks.avenir;
+}
+
+function normalizeFontChoice(value, fallback) {
+  const options = new Set(["avenir", "calibri", "georgia", "arial", "courier"]);
+  return options.has(value) ? value : fallback;
+}
+
+function normalizeHexColor(value, fallback) {
+  return /^#[0-9a-fA-F]{6}$/.test(String(value || "")) ? String(value).toLowerCase() : fallback;
+}
+
+function clampNumber(value, min, max, fallback) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, num));
+}
+
+function getHeaderTextColor(hexColor) {
+  const raw = normalizeHexColor(hexColor, "#eaf3f6").slice(1);
+  const r = Number.parseInt(raw.slice(0, 2), 16);
+  const g = Number.parseInt(raw.slice(2, 4), 16);
+  const b = Number.parseInt(raw.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? "#13262f" : "#ffffff";
+}
+
+function getStylePreset(name) {
+  const presets = {
+    professional: {
+      headerColor: "#eaf3f6",
+      fontFamily: "calibri",
+      fontSizePt: 10.5
+    },
+    classic: {
+      headerColor: "#fff1c8",
+      fontFamily: "georgia",
+      fontSizePt: 11
+    },
+    bw: {
+      headerColor: "#000000",
+      fontFamily: "arial",
+      fontSizePt: 10
+    }
+  };
+  return presets[name] || null;
 }
 
 function downloadText(fileName, content, mimeType) {

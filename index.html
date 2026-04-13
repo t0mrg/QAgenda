@@ -105,6 +105,48 @@
       </div>
 
       <section id="printView" class="card" hidden>
+        <div class="print-style-controls">
+          <h2>Agenda Style</h2>
+          <div class="entry-form">
+            <label>
+              Table heading color
+              <input id="headerColorInput" type="color" value="#eaf3f6" />
+            </label>
+            <label>
+              Preset colors
+              <div id="headerColorPresets" class="color-presets" role="group" aria-label="Heading color presets">
+                <button type="button" class="preset-swatch" data-color="#eaf3f6" style="--swatch:#eaf3f6" title="Soft Blue"></button>
+                <button type="button" class="preset-swatch" data-color="#d8f3dc" style="--swatch:#d8f3dc" title="Soft Green"></button>
+                <button type="button" class="preset-swatch" data-color="#fff1c8" style="--swatch:#fff1c8" title="Warm Sand"></button>
+                <button type="button" class="preset-swatch" data-color="#fde2e4" style="--swatch:#fde2e4" title="Rose"></button>
+                <button type="button" class="preset-swatch" data-color="#e2eafc" style="--swatch:#e2eafc" title="Lavender Mist"></button>
+              </div>
+            </label>
+            <label>
+              Font family
+              <select id="fontFamilySelect">
+                <option value="avenir">Avenir / Segoe</option>
+                <option value="calibri">Calibri</option>
+                <option value="georgia">Georgia</option>
+                <option value="arial">Arial</option>
+                <option value="courier">Courier New</option>
+              </select>
+            </label>
+            <label>
+              Font size (pt)
+              <input id="fontSizeInput" type="number" min="9" max="14" step="0.5" value="10.5" />
+            </label>
+            <div class="form-actions">
+              <div id="stylePresetButtons" class="style-presets" role="group" aria-label="Style presets">
+                <button class="btn" type="button" data-preset="professional">Professional</button>
+                <button class="btn" type="button" data-preset="classic">Classic</button>
+                <button class="btn" type="button" data-preset="bw">Black &amp; White</button>
+              </div>
+              <button class="btn" id="resetStyleBtn" type="button">Reset style</button>
+            </div>
+          </div>
+        </div>
+
         <fieldset class="field-picker">
           <legend>Fields to show in agenda</legend>
           <label><input id="fieldTime" type="checkbox" checked /> Time</label>
