@@ -229,9 +229,10 @@ function renderDays() {
           `
         )
         .join("");
+      const rowMarkup = rows || '<li class="drop-hint">Drop sessions here</li>';
 
       return `
-        <article class="day-card">
+        <article class="day-card" data-day-id="${day.id}">
           <div class="day-header">
             <label class="day-name">
               Day name
@@ -247,7 +248,7 @@ function renderDays() {
             </label>
             <button type="button" class="btn btn-danger" data-action="delete-day" data-day-id="${day.id}">Delete Day</button>
           </div>
-          <ul class="session-list" data-day-id="${day.id}">${rows}</ul>
+          <ul class="session-list" data-day-id="${day.id}">${rowMarkup}</ul>
         </article>
       `;
     })
@@ -308,29 +309,42 @@ function onDragStart(event) {
 }
 
 function onDragOver(event) {
-  const list = event.target.closest(".session-list");
-  if (!list) {
+  const dayCard = event.target.closest(".day-card[data-day-id]");
+  if (!dayCard) {
     return;
   }
   event.preventDefault();
-  list.classList.add("drop-target");
+  dayCard.classList.add("drop-target-card");
+  const list = dayCard.querySelector(".session-list");
+  if (list) {
+    list.classList.add("drop-target");
+  }
 }
 
 function onDragLeave(event) {
-  const list = event.target.closest(".session-list");
-  if (list) {
-    list.classList.remove("drop-target");
+  const dayCard = event.target.closest(".day-card[data-day-id]");
+  if (dayCard && !dayCard.contains(event.relatedTarget)) {
+    dayCard.classList.remove("drop-target-card");
+    const list = dayCard.querySelector(".session-list");
+    if (list) {
+      list.classList.remove("drop-target");
+    }
   }
 }
 
 function onDrop(event) {
-  const targetList = event.target.closest(".session-list");
-  if (!targetList) {
+  const targetDayCard = event.target.closest(".day-card[data-day-id]");
+  if (!targetDayCard) {
     return;
   }
 
   event.preventDefault();
   clearDragIndicators();
+
+  const targetList = targetDayCard.querySelector(".session-list");
+  if (!targetList) {
+    return;
+  }
 
   const data = safeJsonParse(event.dataTransfer.getData("text/plain"));
   if (!data || !data.itemId || !data.fromDayId) {
@@ -338,7 +352,7 @@ function onDrop(event) {
   }
 
   const fromDay = state.days.find((day) => day.id === data.fromDayId);
-  const toDay = state.days.find((day) => day.id === targetList.dataset.dayId);
+  const toDay = state.days.find((day) => day.id === targetDayCard.dataset.dayId);
   if (!fromDay || !toDay) {
     return;
   }
@@ -367,6 +381,7 @@ function findDropSibling(list, y) {
 
 function clearDragIndicators() {
   document.querySelectorAll(".session-list").forEach((list) => list.classList.remove("drop-target"));
+  document.querySelectorAll(".day-card").forEach((card) => card.classList.remove("drop-target-card"));
   document.querySelectorAll(".session-item.dragging").forEach((row) => row.classList.remove("dragging"));
 }
 
