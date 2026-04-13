@@ -28,49 +28,69 @@
         </div>
       </section>
 
-      <section class="card form-card">
-        <h2 id="entryFormTitle">Add Session</h2>
-        <form id="entryForm" class="entry-form">
-          <input type="hidden" id="entryId" />
-          <label>
-            Day
-            <select id="daySelect" required></select>
-          </label>
-          <label>
-            Session type
-            <select id="typeInput" required>
-              <option>Presentation</option>
-              <option>Workshop</option>
-              <option>Break</option>
-              <option>Lunch</option>
-              <option>Discussion</option>
-              <option>Networking</option>
-            </select>
-          </label>
-          <label>
-            Title
-            <input id="titleInput" maxlength="120" required />
-          </label>
-          <label>
-            Duration (minutes)
-            <input id="durationInput" type="number" min="5" max="480" step="5" value="30" required />
-          </label>
-          <label>
-            Attendees (optional)
-            <input id="attendeesInput" maxlength="200" placeholder="Team A, Team B" />
-          </label>
-          <label>
-            Presenters (optional)
-            <input id="presentersInput" maxlength="200" placeholder="Jane Doe" />
-          </label>
-          <div class="form-actions">
-            <button class="btn btn-primary" type="submit">Save Session</button>
-            <button class="btn" type="button" id="cancelEditBtn" hidden>Cancel Edit</button>
-          </div>
-        </form>
+      <section class="card">
+        <div class="view-tabs" role="tablist" aria-label="Agenda views">
+          <button id="editorTabBtn" class="btn btn-primary" type="button" role="tab" aria-selected="true">
+            Editor
+          </button>
+          <button id="printTabBtn" class="btn" type="button" role="tab" aria-selected="false">Print View</button>
+        </div>
       </section>
 
-      <section id="daysContainer" class="days-grid"></section>
+      <div id="editorView">
+        <section class="card form-card">
+          <h2 id="entryFormTitle">Add Session</h2>
+          <form id="entryForm" class="entry-form">
+            <input type="hidden" id="entryId" />
+            <label>
+              Day
+              <select id="daySelect" required></select>
+            </label>
+            <label>
+              Session type
+              <select id="typeInput" required>
+                <option>Presentation</option>
+                <option>Workshop</option>
+                <option>Break</option>
+                <option>Lunch</option>
+                <option>Discussion</option>
+                <option>Networking</option>
+              </select>
+            </label>
+            <label>
+              Title
+              <input id="titleInput" maxlength="120" required />
+            </label>
+            <label>
+              Duration (minutes)
+              <input id="durationInput" type="number" min="5" max="480" step="5" value="30" required />
+            </label>
+            <label>
+              Attendees (optional)
+              <input id="attendeesInput" maxlength="200" placeholder="Team A, Team B" />
+            </label>
+            <label>
+              Presenters (optional)
+              <input id="presentersInput" maxlength="200" placeholder="Jane Doe" />
+            </label>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit">Save Session</button>
+              <button class="btn" type="button" id="cancelEditBtn" hidden>Cancel Edit</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="daysContainer" class="days-grid"></section>
+      </div>
+
+      <section id="printView" class="card" hidden>
+        <div class="toolbar">
+          <button id="exportHtmlBtn" class="btn" type="button">Export HTML</button>
+          <button id="exportPdfBtn" class="btn" type="button">Export PDF</button>
+          <button id="copyHtmlBtn" class="btn" type="button">Copy HTML</button>
+        </div>
+        <div id="printPreview" class="print-preview" aria-live="polite"></div>
+      </section>
     </main>
 
     <script src="app.js"></script>

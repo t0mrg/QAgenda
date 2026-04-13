@@ -4,8 +4,16 @@ const state = loadState();
 
 const elements = {
   addDayBtn: document.getElementById("addDayBtn"),
+  editorTabBtn: document.getElementById("editorTabBtn"),
+  printTabBtn: document.getElementById("printTabBtn"),
+  editorView: document.getElementById("editorView"),
+  printView: document.getElementById("printView"),
+  printPreview: document.getElementById("printPreview"),
   exportJsonBtn: document.getElementById("exportJsonBtn"),
   exportCsvBtn: document.getElementById("exportCsvBtn"),
+  exportHtmlBtn: document.getElementById("exportHtmlBtn"),
+  exportPdfBtn: document.getElementById("exportPdfBtn"),
+  copyHtmlBtn: document.getElementById("copyHtmlBtn"),
   importJsonBtn: document.getElementById("importJsonBtn"),
   importJsonInput: document.getElementById("importJsonInput"),
   daysContainer: document.getElementById("daysContainer"),
@@ -22,6 +30,8 @@ const elements = {
   cancelEditBtn: document.getElementById("cancelEditBtn")
 };
 
+let activeView = "editor";
+
 wireEvents();
 render();
 registerServiceWorker();
@@ -34,8 +44,13 @@ function wireEvents() {
 
   elements.exportJsonBtn.addEventListener("click", exportAgendaJson);
   elements.exportCsvBtn.addEventListener("click", exportAgendaCsv);
+  elements.exportHtmlBtn.addEventListener("click", exportAgendaHtml);
+  elements.exportPdfBtn.addEventListener("click", exportAgendaPdf);
+  elements.copyHtmlBtn.addEventListener("click", copyAgendaHtml);
   elements.importJsonBtn.addEventListener("click", () => elements.importJsonInput.click());
   elements.importJsonInput.addEventListener("change", importAgendaJson);
+  elements.editorTabBtn.addEventListener("click", () => switchView("editor"));
+  elements.printTabBtn.addEventListener("click", () => switchView("print"));
 
   elements.entryForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -179,6 +194,8 @@ function render() {
   renderDaySelect();
   renderDays();
   renderMeta();
+  renderPrintPreview();
+  updateViewState();
 }
 
 function renderDaySelect() {
@@ -240,6 +257,25 @@ function renderDays() {
 function renderMeta() {
   const totalSessions = state.days.reduce((sum, day) => sum + day.items.length, 0);
   elements.agendaMeta.textContent = `${state.days.length} day(s) and ${totalSessions} session(s). Drag and drop sessions to reorder.`;
+}
+
+function renderPrintPreview() {
+  elements.printPreview.innerHTML = buildPrintableMarkup();
+}
+
+function switchView(view) {
+  activeView = view;
+  updateViewState();
+}
+
+function updateViewState() {
+  const inEditor = activeView === "editor";
+  elements.editorView.hidden = !inEditor;
+  elements.printView.hidden = inEditor;
+  elements.editorTabBtn.classList.toggle("btn-primary", inEditor);
+  elements.printTabBtn.classList.toggle("btn-primary", !inEditor);
+  elements.editorTabBtn.setAttribute("aria-selected", String(inEditor));
+  elements.printTabBtn.setAttribute("aria-selected", String(!inEditor));
 }
 
 function computeSchedule(day) {
@@ -448,6 +484,32 @@ function exportAgendaCsv() {
   downloadText(fileName, csv, "text/csv");
 }
 
+function exportAgendaHtml() {
+  const fileName = `qagenda-${new Date().toISOString().slice(0, 10)}.html`;
+  downloadText(fileName, buildPrintableDocument(), "text/html");
+}
+
+function exportAgendaPdf() {
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) {
+    alert("Pop-up blocked. Allow pop-ups to export PDF.");
+    return;
+  }
+
+  printWindow.document.write(buildPrintableDocument());
+  printWindow.document.close();
+  printWindow.focus();
+  printWindow.print();
+}
+
+async function copyAgendaHtml() {
+  try {
+    await navigator.clipboard.writeText(buildPrintableMarkup());
+  } catch {
+    alert("Could not copy HTML. Try Export HTML instead.");
+  }
+}
+
 function importAgendaJson(event) {
   const [file] = event.target.files;
   if (!file) {
@@ -516,6 +578,67 @@ function csvEscape(value) {
     return `"${text.replaceAll("\"", "\"\"")}"`;
   }
   return text;
+}
+
+function buildPrintableDocument() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QAgenda Export</title>
+  <style>
+    body { font-family: "Avenir Next", "Segoe UI", sans-serif; margin: 24px; color: #13262f; }
+    h1 { margin: 0 0 6px; color: #124559; }
+    .print-day { margin-top: 20px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid #c7d7db; padding: 8px; text-align: left; vertical-align: top; font-size: 14px; }
+    th { background: #eaf3f6; }
+  </style>
+</head>
+<body>
+  ${buildPrintableMarkup()}
+</body>
+</html>`;
+}
+
+function buildPrintableMarkup() {
+  const generatedOn = new Date().toLocaleString();
+  const sections = state.days
+    .map((day) => {
+      const rows = computeSchedule(day)
+        .map(
+          ({ item, start, end }) => `<tr>
+            <td>${start} - ${end}</td>
+            <td>${escapeHtml(item.type)}</td>
+            <td>${escapeHtml(item.title)}</td>
+            <td>${item.duration} min</td>
+            <td>${escapeHtml(item.presenters || "")}</td>
+            <td>${escapeHtml(item.attendees || "")}</td>
+          </tr>`
+        )
+        .join("");
+
+      return `<section class="print-day">
+        <h3>${escapeHtml(day.name)} (${day.start} - ${day.end})</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Type</th>
+              <th>Title</th>
+              <th>Duration</th>
+              <th>Presenters</th>
+              <th>Attendees</th>
+            </tr>
+          </thead>
+          <tbody>${rows || '<tr><td colspan="6">No sessions</td></tr>'}</tbody>
+        </table>
+      </section>`;
+    })
+    .join("");
+
+  return `<h1>QAgenda Programme</h1><p>Generated ${escapeHtml(generatedOn)}</p>${sections}`;
 }
 
 function downloadText(fileName, content, mimeType) {
